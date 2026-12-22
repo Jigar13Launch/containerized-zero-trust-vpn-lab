@@ -1,156 +1,116 @@
-# containerized-zero-trust-vpn-lab
-Docker Compose-based site-to-site WireGuard VPN lab with iptables firewall policies, network isolation, and encrypted traffic inspection using tcpdump.
+<div align="center">
+
 # Containerized Zero-Trust VPN Gateway & Traffic Inspection Lab
 
-A two-site, Docker Compose-based site-to-site VPN lab using WireGuard,
-Alpine Linux test clients, and `iptables` firewall policies. The lab
-demonstrates encrypted inter-site transport, least-privilege forwarding
-rules, Telnet blocking, and packet inspection on both the encrypted
-transport network and decrypted WireGuard interface.
+**A Docker Compose-based site-to-site WireGuard VPN lab with firewall enforcement, network isolation, and encrypted traffic inspection.**
 
-> **Scope note:** This is a Zero-Trust-inspired networking lab. A
-> WireGuard tunnel and firewall ACLs demonstrate authenticated encrypted
-> connectivity and network-level access control, but do not by
-> themselves constitute a complete Zero Trust architecture. A production
-> design would also need identity-aware authorization, device posture
-> checks, centralized policy, logging, monitoring, and key lifecycle
-> management.
+[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://www.docker.com/)
+[![WireGuard](https://img.shields.io/badge/WireGuard-VPN-88171A?style=for-the-badge&logo=wireguard&logoColor=white)](https://www.wireguard.com/)
+[![Linux](https://img.shields.io/badge/Linux-Networking-FCC624?style=for-the-badge&logo=linux&logoColor=black)](https://www.kernel.org/)
+[![Alpine Linux](https://img.shields.io/badge/Alpine-Linux-0D597F?style=for-the-badge&logo=alpinelinux&logoColor=white)](https://www.alpinelinux.org/)
+[![iptables](https://img.shields.io/badge/Firewall-iptables-333333?style=for-the-badge)](https://www.netfilter.org/)
+[![tcpdump](https://img.shields.io/badge/Traffic_Analysis-tcpdump-4B5563?style=for-the-badge)](https://www.tcpdump.org/)
 
-------------------------------------------------------------------------
+[![Stars](https://img.shields.io/github/stars/Jigar13Launch/containerized-zero-trust-vpn-lab?style=flat&logo=github)](https://github.com/Jigar13Launch/containerized-zero-trust-vpn-lab/stargazers)
+[![Forks](https://img.shields.io/github/forks/Jigar13Launch/containerized-zero-trust-vpn-lab?style=flat&logo=github)](https://github.com/Jigar13Launch/containerized-zero-trust-vpn-lab/network/members)
+[![Issues](https://img.shields.io/github/issues/Jigar13Launch/containerized-zero-trust-vpn-lab?style=flat&logo=github)](https://github.com/Jigar13Launch/containerized-zero-trust-vpn-lab/issues)
+[![Last Commit](https://img.shields.io/github/last-commit/Jigar13Launch/containerized-zero-trust-vpn-lab?style=flat&logo=git)](https://github.com/Jigar13Launch/containerized-zero-trust-vpn-lab/commits/main)
+[![Repo Size](https://img.shields.io/github/repo-size/Jigar13Launch/containerized-zero-trust-vpn-lab?style=flat&logo=github)](https://github.com/Jigar13Launch/containerized-zero-trust-vpn-lab)
 
-## 1. Lab objectives
+</div>
 
-1.  Create two isolated Docker bridge networks representing Site A and
-    Site B.
-2.  Deploy one WireGuard gateway in each site.
-3.  Connect the gateways through a dedicated Docker transport network.
-4.  Configure WireGuard public-key peer authentication and site-to-site
-    routing.
-5.  Deploy Alpine test clients in both sites.
-6.  Apply gateway `iptables` rules:
-    -   Deny Telnet (TCP/23) between sites.
-    -   Allow `ESTABLISHED,RELATED` traffic.
-    -   Allow ICMP for connectivity testing.
-    -   Allow TCP ports 80 and 443.
-    -   Drop all other forwarded traffic by default.
-7.  Verify client-to-client connectivity.
-8.  Capture encrypted WireGuard UDP traffic on the transport bridge.
-9.  Capture the original ICMP packets on the decrypted `wg0` interface.
+---
 
-## 2. Architecture
+## Overview
 
-``` mermaid
-flowchart TB
-    subgraph SITE_A["SITE A — 172.28.1.0/24"]
-        A_CLIENT["Alpine Client A<br/>172.28.1.10"]
-        A_GW["WireGuard Gateway A<br/>eth0: 172.28.1.254<br/>eth1: 172.28.3.10<br/>wg0: 10.200.0.1/30"]
-        A_CLIENT -->|"Site A LAN"| A_GW
+This project builds a two-site, Docker Compose-based site-to-site VPN lab using **WireGuard**, **Alpine Linux test clients**, and **iptables** firewall policies.
+
+Two isolated Docker bridge networks represent separate sites. A WireGuard gateway in each site establishes an authenticated, encrypted tunnel over a dedicated Docker transport network. Gateway firewall rules restrict inter-site forwarding, block Telnet, permit selected traffic, and drop other forwarded traffic by default.
+
+The lab also demonstrates packet inspection at two different points:
+- The transport bridge, where encrypted WireGuard UDP packets are visible.
+- The `wg0` interface, where the original IP packets are visible after tunnel decryption.
+
+> **Scope note:** This is a Zero-Trust-inspired networking lab. A WireGuard tunnel and firewall ACLs demonstrate authenticated encrypted connectivity and network-level access control, but do not by themselves constitute a complete Zero Trust architecture. A production design would also need identity-aware authorization, device posture checks, centralized policy, logging, monitoring, and key lifecycle management.
+
+## Lab objectives
+
+- Create two isolated Docker bridge networks representing Site A and Site B.
+- Deploy one WireGuard gateway in each site.
+- Connect both gateways through a dedicated Docker transport network.
+- Configure WireGuard public-key peer authentication and site-to-site routing.
+- Deploy Alpine test clients in both sites.
+- Apply gateway `iptables` rules to:
+  - Deny Telnet (TCP/23) between sites.
+  - Allow `ESTABLISHED,RELATED` traffic.
+  - Allow ICMP for connectivity testing.
+  - Allow TCP ports 80 and 443.
+  - Drop all other forwarded traffic by default.
+- Verify client-to-client connectivity.
+- Capture encrypted WireGuard UDP traffic on the transport bridge.
+- Capture original ICMP packets on the decrypted `wg0` interface.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph SiteA["Site A · 172.28.1.0/24"]
+        ClientA["Alpine Client A<br/>172.28.1.10"]
+        GWA["Gateway A<br/>LAN: 172.28.1.254<br/>wg0: 10.200.0.1"]
+        ClientA --> GWA
     end
 
-    subgraph TRANSPORT["DEDICATED VPN TRANSPORT — 172.28.3.0/24"]
-        A_GW <-->|"WireGuard over UDP/51820<br/>Encrypted tunnel traffic"| B_GW
+    subgraph Transport["Docker VPN transport · 172.28.3.0/24"]
+        GWA <-->|"WireGuard · UDP/51820<br/>Encrypted tunnel"| GWB
     end
 
-    subgraph SITE_B["SITE B — 172.28.2.0/24"]
-        B_GW["WireGuard Gateway B<br/>eth0: 172.28.2.254<br/>eth1: 172.28.3.2<br/>wg0: 10.200.0.2/30"]
-        B_CLIENT["Alpine Client B<br/>172.28.2.10"]
-        B_GW -->|"Site B LAN"| B_CLIENT
+    subgraph SiteB["Site B · 172.28.2.0/24"]
+        GWB["Gateway B<br/>LAN: 172.28.2.254<br/>wg0: 10.200.0.2"]
+        ClientB["Alpine Client B<br/>172.28.2.10"]
+        GWB --> ClientB
     end
-
-    A_GW --- TRANSPORT
-    B_GW --- TRANSPORT
-
-    classDef client fill:#e8f3ff,stroke:#2563eb,color:#111827
-    classDef gateway fill:#e8f7ee,stroke:#15803d,color:#111827
-    class A_CLIENT,B_CLIENT client
-    class A_GW,B_GW gateway
 ```
 
 ### Logical traffic flow
 
-``` text
-Alpine Client A
-172.28.1.10
-     |
-     | Clear IP packet inside Site A
-     v
-Gateway A — wg0: 10.200.0.1
-     |
-     | WireGuard encapsulates and encrypts packet
-     v
-Transport network — UDP/51820
-172.28.3.10 <==================> 172.28.3.2
-                         encrypted
-     |
-     | Gateway B authenticates and decrypts packet
-     v
-Gateway B — wg0: 10.200.0.2
-     |
-     | Clear IP packet inside Site B
-     v
-Alpine Client B
-172.28.2.10
-```
+1. Client A sends an IP packet toward Client B.
+2. Gateway A routes the packet through `wg0`.
+3. WireGuard encapsulates and encrypts the packet.
+4. The encrypted packet crosses the Docker transport network using UDP port `51820`.
+5. Gateway B authenticates the peer and decrypts the packet.
+6. Gateway B forwards the original packet to Client B, subject to firewall policy.
 
-The transport capture shows the outer UDP packets and gateway endpoint
-addresses. The `wg0` capture shows the inner IP packet after decryption.
-The outer UDP headers remain visible; the encapsulated traffic is
-protected by WireGuard.
+The transport capture shows the outer UDP packets and gateway endpoint addresses. The `wg0` capture shows the inner IP packet after decryption. The outer UDP headers remain visible; the encapsulated traffic is protected by WireGuard.
 
-## 3. Addressing plan
+## Network addressing plan
 
-  ------------------------------------------------------------------------
-  Component        Interface                   IP address Purpose
-  ---------------- ---------------- --------------------- ----------------
-  Docker Site A    Host bridge            `172.28.1.1/24` Site A Docker
-  bridge gateway                                          bridge
+| Component | Interface | IP address | Purpose |
+|---|---|---|---|
+| Docker Site A | Host bridge | `172.28.1.1/24` | Site A bridge gateway |
+| Alpine Client A | `eth0` | `172.28.1.10/24` | Site A test client |
+| WireGuard Gateway A | `eth0` | `172.28.1.254/24` | Site A LAN interface |
+| Docker Site B | Host bridge | `172.28.2.1/24` | Site B bridge gateway |
+| Alpine Client B | `eth0` | `172.28.2.10/24` | Site B test client |
+| WireGuard Gateway B | `eth0` | `172.28.2.254/24` | Site B LAN interface |
+| Docker transport | Host bridge | `172.28.3.1/24` | VPN transport network |
+| Gateway A | `eth1` | `172.28.3.10/24` | Transport endpoint |
+| Gateway B | `eth1` | `172.28.3.2/24` | Transport endpoint |
+| Gateway A | `wg0` | `10.200.0.1/30` | VPN tunnel |
+| Gateway B | `wg0` | `10.200.0.2/30` | VPN tunnel |
 
-  Alpine Client A  `eth0`                `172.28.1.10/24` Site A test
-                                                          client
+**Docker bridge note:** Docker normally reserves `.1` in each bridge subnet for the host-side bridge interface. Gateway A therefore uses `172.28.3.10`, not `172.28.3.1`, on the transport network.
 
-  WireGuard        `eth0`               `172.28.1.254/24` Site A LAN
-  Gateway A                                               interface
+## Technology stack and prerequisites
 
-  Docker Site B    Host bridge            `172.28.2.1/24` Site B Docker
-  bridge gateway                                          bridge
-
-  Alpine Client B  `eth0`                `172.28.2.10/24` Site B test
-                                                          client
-
-  WireGuard        `eth0`               `172.28.2.254/24` Site B LAN
-  Gateway B                                               interface
-
-  Docker transport Host bridge            `172.28.3.1/24` VPN transport
-  bridge gateway                                          network
-
-  WireGuard        `eth1`                `172.28.3.10/24` Transport
-  Gateway A                                               endpoint
-
-  WireGuard        `eth1`                 `172.28.3.2/24` Transport
-  Gateway B                                               endpoint
-
-  WireGuard        `wg0`                  `10.200.0.1/30` VPN tunnel
-  Gateway A                                               
-
-  WireGuard        `wg0`                  `10.200.0.2/30` VPN tunnel
-  Gateway B                                               
-  ------------------------------------------------------------------------
-
-**Docker bridge note:** Docker normally reserves `.1` in each bridge
-subnet for the host-side bridge interface. Therefore, Gateway A uses
-`172.28.3.10`, not `172.28.3.1`, on the transport network.
-
-## 4. Prerequisites
-
--   Kali Linux or another Linux host with Docker Engine.
--   Docker Compose standalone command (`docker-compose`).
--   WireGuard kernel support and `/dev/net/tun`.
--   `tcpdump` on the host for transport capture.
--   Internet access to pull the container images.
+- Kali Linux or another Linux host with Docker Engine.
+- Docker Compose standalone command (`docker-compose`).
+- WireGuard kernel support and `/dev/net/tun`.
+- `tcpdump` on the host for transport capture.
+- Internet access to pull container images.
 
 Check the tools:
 
-``` bash
+```bash
 docker --version
 docker-compose --version
 wg --version
@@ -158,22 +118,22 @@ ip -br -4 addr
 which tcpdump
 ```
 
-In this lab environment, the Compose command available was
-`docker-compose` version `2.40.3-3`; `docker compose` was not available.
-Commands below use `sudo docker` and `sudo docker-compose`.
+In the original lab environment, the available Compose command was `docker-compose version 2.40.3-3`; `docker compose` was not available. Commands below therefore use `sudo docker` and `sudo docker-compose`.
 
 Create the project directory:
 
-``` bash
+```bash
 mkdir -p ~/zero-trust-vpn-lab
 cd ~/zero-trust-vpn-lab
 ```
 
-## 5. Create the Docker Compose deployment
+## Deployment guide
+
+### 1. Create the Docker Compose deployment
 
 Create `docker-compose.yml`:
 
-``` yaml
+```yaml
 services:
   vpn_gateway_a:
     image: lscr.io/linuxserver/wireguard:latest
@@ -247,26 +207,25 @@ networks:
 
 Validate the Compose file:
 
-``` bash
+```bash
 sudo docker-compose config
 ```
 
-Expected: Compose prints the normalized configuration without a YAML or
-configuration error.
+Expected: Compose prints the normalized configuration without a YAML or configuration error.
 
-Create the configuration directories:
+Create the configuration directories and protect the key directory:
 
-``` bash
+```bash
 mkdir -p wg_config_a/wg_confs wg_config_b/wg_confs keys
 chmod 700 keys
 umask 077
 ```
 
-## 6. Generate WireGuard keys
+### 2. Generate WireGuard keys
 
 Generate a separate key pair for each gateway:
 
-``` bash
+```bash
 wg genkey | tee keys/gateway_a_private.key | wg pubkey > keys/gateway_a_public.key
 wg genkey | tee keys/gateway_b_private.key | wg pubkey > keys/gateway_b_public.key
 
@@ -276,32 +235,29 @@ chmod 644 keys/gateway_a_public.key keys/gateway_b_public.key
 
 Display only public keys:
 
-``` bash
+```bash
 cat keys/gateway_a_public.key
 cat keys/gateway_b_public.key
 ```
 
-**Security:** Never commit private keys to GitHub. The public keys can
-be shared in peer configuration; private keys must remain secret. Add
-the following to `.gitignore`:
+**Security:** Never commit private keys to GitHub. Public keys can be shared in peer configuration; private keys must remain secret.
 
-``` gitignore
+Add these entries to `.gitignore`:
+
+```gitignore
 keys/
 wg_config_a/
 wg_config_b/
 .env
 ```
 
-The generated configuration files contain private keys, so they are
-excluded from the repository by default. If you want to publish a
-reproducible example, commit sanitized templates with placeholders, not
-live secrets.
+Generated configuration files contain private keys and are excluded from the repository by default. For a reproducible public example, publish sanitized templates with placeholders, not live secrets.
 
-## 7. Configure WireGuard
+### 3. Configure WireGuard
 
 Create Gateway A configuration:
 
-``` bash
+```bash
 cat > wg_config_a/wg_confs/wg0.conf <<EOF
 [Interface]
 Address = 10.200.0.1/30
@@ -318,7 +274,7 @@ EOF
 
 Create Gateway B configuration:
 
-``` bash
+```bash
 cat > wg_config_b/wg_confs/wg0.conf <<EOF
 [Interface]
 Address = 10.200.0.2/30
@@ -335,78 +291,73 @@ EOF
 
 Protect the configuration files:
 
-``` bash
+```bash
 chmod 600 wg_config_a/wg_confs/wg0.conf
 chmod 600 wg_config_b/wg_confs/wg0.conf
 ```
 
 Review the configuration without printing private keys:
 
-``` bash
+```bash
 grep -v 'PrivateKey' wg_config_a/wg_confs/wg0.conf
 grep -v 'PrivateKey' wg_config_b/wg_confs/wg0.conf
 ```
 
-### WireGuard peer configuration explanation
+**Peer configuration notes:**
 
--   Gateway A's peer is Gateway B at `172.28.3.2:51820`.
--   Gateway B's peer is Gateway A at `172.28.3.10:51820`.
--   `AllowedIPs` identifies the remote tunnel address and remote site
-    subnet.
--   `PersistentKeepalive = 25` sends periodic keepalive packets to
-    maintain peer reachability through network devices.
+- Gateway A's peer endpoint is Gateway B at `172.28.3.2:51820`.
+- Gateway B's peer endpoint is Gateway A at `172.28.3.10:51820`.
+- `AllowedIPs` identifies the remote tunnel address and remote site subnet.
+- `PersistentKeepalive = 25` sends periodic keepalive packets to maintain peer reachability through network devices.
 
-## 8. Start the VPN gateways
+### 4. Start the VPN gateways
 
 Start both gateways:
 
-``` bash
+```bash
 sudo docker-compose up -d
 ```
 
-Check container status:
+Check container status and startup logs:
 
-``` bash
+```bash
 sudo docker ps
-```
-
-Inspect startup logs:
-
-``` bash
 sudo docker logs vpn-gateway-a
 sudo docker logs vpn-gateway-b
 ```
 
-The relevant successful startup messages observed were:
+Successful startup messages observed in the lab included:
 
-``` text
+```text
 **** Client mode selected. ****
 **** Found WG conf /config/wg_confs/wg0.conf, adding to list ****
 **** Activating tunnel /config/wg_confs/wg0.conf ****
 [#] ip link add dev wg0 type wireguard
 [#] wg addconf wg0 /dev/fd/63
-[#] ip -4 address add ...
 [#] ip link set mtu 1420 up dev wg0
-[#] ip -4 route add ...
 **** All tunnels are now active ****
 ```
 
 Check interfaces:
 
-``` bash
+```bash
 sudo docker exec vpn-gateway-a ip -br addr
 sudo docker exec vpn-gateway-b ip -br addr
 ```
 
 Expected key addresses:
 
-``` text
-Gateway A:
+**Gateway A**
+
+```text
 eth0  172.28.1.254/24
 eth1  172.28.3.10/24
 wg0   10.200.0.1/30
+```
 
-Gateway B:
+**Gateway B**
+
+```text
 eth0  172.28.2.254/24
 eth1  172.28.3.2/24
 wg0   10.200.0.2/30
@@ -414,70 +365,52 @@ wg0   10.200.0.2/30
 
 Check IPv4 forwarding:
 
-``` bash
+```bash
 sudo docker exec vpn-gateway-a sysctl net.ipv4.ip_forward
 sudo docker exec vpn-gateway-b sysctl net.ipv4.ip_forward
 ```
 
 Expected:
 
-``` text
+```text
 net.ipv4.ip_forward = 1
 ```
 
-## 9. Verify the WireGuard handshake
+### 5. Verify the WireGuard handshake
 
 Run:
 
-``` bash
+```bash
 sudo docker exec vpn-gateway-a wg show
 sudo docker exec vpn-gateway-b wg show
 ```
 
-Representative Gateway A output from the completed lab (public keys are
-included; private keys remain hidden):
-
-``` text
-interface: wg0
-  public key: ME0qC9td4MuaMtxat4eBMpKEhrAG7q7Y/EQrCzEGTUs=
-  private key: (hidden)
-  listening port: 51820
-
-peer: SfldIpMFqoNWZF4z08RzPMDhGXl9DThRX1+t2EzUQB4=
-  endpoint: 172.28.3.2:51820
-  allowed ips: 10.200.0.2/32, 172.28.2.0/24
-  latest handshake: 23 seconds ago
-  transfer: 4.31 KiB received, 5.06 KiB sent
-  persistent keepalive: every 25 seconds
-```
-
-Handshake time and transfer counters change as the lab runs.
+A successful peer status should show a recent handshake, the expected endpoint, allowed IPs, and transfer counters. Handshake time and transfer counters change as the lab runs.
 
 Test the tunnel addresses:
 
-``` bash
+```bash
 sudo docker exec vpn-gateway-a ping -c 4 10.200.0.2
 sudo docker exec vpn-gateway-b ping -c 4 10.200.0.1
 ```
 
 Observed result for both tunnel-address tests:
 
-``` text
+```text
 4 packets transmitted, 4 packets received, 0% packet loss
 ```
 
-## 10. Deploy Alpine test clients
+### 6. Deploy Alpine test clients
 
 Pull Alpine:
 
-``` bash
+```bash
 sudo docker pull alpine:latest
 ```
 
-Create the two clients with `NET_ADMIN`, which is required to add the
-static routes:
+Create the two clients with `NET_ADMIN`, which is required to add the static routes:
 
-``` bash
+```bash
 sudo docker run -dit --name alpine-client-a --cap-add NET_ADMIN \
   --network zero-trust-vpn-lab_site_a_net --ip 172.28.1.10 \
   alpine:latest sleep infinity
@@ -487,65 +420,45 @@ sudo docker run -dit --name alpine-client-b --cap-add NET_ADMIN \
   alpine:latest sleep infinity
 ```
 
-If the clients already exist and are running, do not recreate them
-unnecessarily.
+If the clients already exist and are running, do not recreate them unnecessarily.
 
 Verify client addresses:
 
-``` bash
+```bash
 sudo docker exec alpine-client-a ip -br addr
 sudo docker exec alpine-client-b ip -br addr
 ```
 
 Expected:
 
-``` text
+```text
 alpine-client-a: 172.28.1.10/24
 alpine-client-b: 172.28.2.10/24
 ```
 
-## 11. Add routes on the Alpine clients
+### 7. Add routes on the Alpine clients
 
-The clients need routes for the remote site subnet through their local
-WireGuard gateway.
+The clients need routes for the remote site subnet through their local WireGuard gateway:
 
-``` bash
+```bash
 sudo docker exec alpine-client-a ip route add 172.28.2.0/24 via 172.28.1.254
 sudo docker exec alpine-client-b ip route add 172.28.1.0/24 via 172.28.2.254
 ```
 
 Inspect routes:
 
-``` bash
+```bash
 sudo docker exec alpine-client-a ip route
 sudo docker exec alpine-client-b ip route
 ```
 
-Observed output:
+**Persistence note:** These routes were added manually inside the running client containers. They are lost if the containers are recreated. Re-run the route commands after recreating the clients, or add a startup script/entrypoint for a persistent deployment.
 
-``` text
-Client A:
-default via 172.28.1.1 dev eth0
-172.28.1.0/24 dev eth0 scope link src 172.28.1.10
-172.28.2.0/24 via 172.28.1.254 dev eth0
+### 8. Configure the firewall on Gateway A
 
-Client B:
-default via 172.28.2.1 dev eth0
-172.28.1.0/24 via 172.28.2.254 dev eth0
-172.28.2.0/24 dev eth0 scope link src 172.28.2.10
-```
+The rules are deliberately ordered so Telnet is dropped before established/related traffic is accepted.
 
-**Persistence note:** These routes were added manually inside the
-running client containers. They are lost if the containers are
-recreated. Re-run the route commands after recreating the clients, or
-add a startup script/entrypoint for a persistent deployment.
-
-## 12. Configure the firewall on Gateway A
-
-The rules are deliberately ordered so Telnet is dropped before
-established/related traffic is accepted.
-
-``` bash
+```bash
 sudo docker exec vpn-gateway-a iptables -A FORWARD \
   -i eth0 -o wg0 -s 172.28.1.0/24 -d 172.28.2.0/24 \
   -p tcp --dport 23 -j DROP
@@ -584,9 +497,9 @@ sudo docker exec vpn-gateway-a iptables -A FORWARD \
 sudo docker exec vpn-gateway-a iptables -P FORWARD DROP
 ```
 
-## 13. Configure the firewall on Gateway B
+### 9. Configure the firewall on Gateway B
 
-``` bash
+```bash
 sudo docker exec vpn-gateway-b iptables -A FORWARD \
   -i eth0 -o wg0 -s 172.28.2.0/24 -d 172.28.1.0/24 \
   -p tcp --dport 23 -j DROP
@@ -625,194 +538,113 @@ sudo docker exec vpn-gateway-b iptables -A FORWARD \
 sudo docker exec vpn-gateway-b iptables -P FORWARD DROP
 ```
 
-### Inspect firewall rules
+Inspect firewall rules and counters:
 
-``` bash
+```bash
 sudo docker exec vpn-gateway-a iptables -L FORWARD -n -v --line-numbers
 sudo docker exec vpn-gateway-b iptables -L FORWARD -n -v --line-numbers
 ```
 
-Observed policy and rule structure on both gateways:
+Gateway B uses the source and destination subnets reversed for its local/remote site directions.
 
-``` text
-Chain FORWARD (policy DROP 0 packets, 0 bytes)
-num  pkts bytes target  prot opt in    out  source          destination
-1    0    0     DROP    tcp  --  eth0  wg0  172.28.1.0/24   172.28.2.0/24 tcp dpt:23
-2    0    0     DROP    tcp  --  eth0  wg0  172.28.1.0/24   172.28.2.0/24 tcp spt:23
-3    0    0     DROP    tcp  --  wg0   eth0 172.28.2.0/24   172.28.1.0/24 tcp dpt:23
-4    0    0     DROP    tcp  --  wg0   eth0 172.28.2.0/24   172.28.1.0/24 tcp spt:23
-5    0    0     ACCEPT  all  --  *     *    0.0.0.0/0       0.0.0.0/0 ctstate RELATED,ESTABLISHED
-6    0    0     ACCEPT  icmp --  eth0  wg0  172.28.1.0/24   172.28.2.0/24
-7    0    0     ACCEPT  icmp --  wg0   eth0 172.28.2.0/24   172.28.1.0/24
-8    0    0     ACCEPT  tcp  --  eth0  wg0  172.28.1.0/24   172.28.2.0/24 multiport dports 80,443
-9    0    0     ACCEPT  tcp  --  wg0   eth0 172.28.2.0/24   172.28.1.0/24 multiport dports 80,443
-```
-
-Gateway B has the source and destination subnets reversed for its
-local/remote site directions.
-
-## 14. Test site-to-site connectivity
+### 10. Test site-to-site connectivity
 
 Ping from Client A to Client B:
 
-``` bash
+```bash
 sudo docker exec alpine-client-a ping -c 4 172.28.2.10
-```
-
-Observed:
-
-``` text
-PING 172.28.2.10 (172.28.2.10): 56 data bytes
-64 bytes from 172.28.2.10: seq=0 ttl=62 time=1.636 ms
-64 bytes from 172.28.2.10: seq=1 ttl=62 time=2.955 ms
-64 bytes from 172.28.2.10: seq=2 ttl=62 time=1.631 ms
-64 bytes from 172.28.2.10: seq=3 ttl=62 time=1.491 ms
-
-4 packets transmitted, 4 packets received, 0% packet loss
-round-trip min/avg/max = 1.491/1.928/2.955 ms
 ```
 
 Ping from Client B to Client A:
 
-``` bash
+```bash
 sudo docker exec alpine-client-b ping -c 4 172.28.1.10
 ```
 
-Observed:
+Both directions completed successfully in the lab with **zero packet loss**.
 
-``` text
-PING 172.28.1.10 (172.28.1.10): 56 data bytes
-64 bytes from 172.28.1.10: seq=0 ttl=62 time=1.637 ms
-64 bytes from 172.28.1.10: seq=1 ttl=62 time=3.243 ms
-64 bytes from 172.28.1.10: seq=2 ttl=62 time=1.514 ms
-64 bytes from 172.28.1.10: seq=3 ttl=62 time=6.351 ms
-
-4 packets transmitted, 4 packets received, 0% packet loss
-round-trip min/avg/max = 1.514/3.186/6.351 ms
-```
-
-A later five-packet test also succeeded:
-
-``` text
-5 packets transmitted, 5 packets received, 0% packet loss
-round-trip min/avg/max = 1.779/3.174/6.456 ms
-```
-
-## 15. Test Telnet blocking
+### 11. Test Telnet blocking
 
 Check that Netcat exists:
 
-``` bash
+```bash
 sudo docker exec alpine-client-a which nc
 sudo docker exec alpine-client-b which nc
 ```
 
-Observed:
-
-``` text
-/usr/bin/nc
-/usr/bin/nc
-```
-
 Start a temporary listener on TCP port 23 in Client B:
 
-``` bash
+```bash
 sudo docker exec -d alpine-client-b sh -c 'nc -l -p 23'
 ```
 
 Attempt a connection from Client A:
 
-``` bash
+```bash
 sudo docker exec alpine-client-a nc -z -w 3 172.28.2.10 23
 ```
 
-The command returned no success message. The firewall counter confirmed
-that the packets were dropped.
+The command returned no success message. The firewall counter confirmed that the packets were dropped.
 
 Inspect counters:
 
-``` bash
+```bash
 sudo docker exec vpn-gateway-a iptables -L FORWARD -n -v --line-numbers
 sudo docker exec vpn-gateway-b iptables -L FORWARD -n -v --line-numbers
 ```
 
-Observed relevant Gateway A counters after the Telnet test:
+Observed relevant Gateway A counter after the Telnet test:
 
-``` text
-1   3   180 DROP  tcp  --  eth0  wg0  172.28.1.0/24  172.28.2.0/24  tcp dpt:23
+```text
+3 packets, 180 bytes matched the TCP destination-port 23 DROP rule.
 ```
 
-This means three TCP packets (180 bytes total) matched the Telnet drop
-rule. Gateway B's Telnet counters remained zero because Gateway A
-dropped the connection before it reached Site B.
+Gateway B's Telnet counters remained zero because Gateway A dropped the connection before it reached Site B.
 
-## 16. Capture encrypted WireGuard transport traffic
+### 12. Capture encrypted WireGuard transport traffic
 
 Identify the host-side Docker bridge for the transport network:
 
-``` bash
+```bash
 ip -br -4 addr | grep '172.28.3.1'
 ```
 
-Observed:
+The original lab observed:
 
-``` text
+```text
 br-ae57ae1b692c  UP  172.28.3.1/24
 ```
 
-Capture UDP port 51820:
+The bridge name is environment-specific. Use the interface name returned by your own command.
 
-``` bash
+Capture UDP port `51820`:
+
+```bash
 sudo tcpdump -ni br-ae57ae1b692c 'udp port 51820'
 ```
 
-While tcpdump is running, generate traffic:
+While `tcpdump` is running, generate traffic:
 
-``` bash
+```bash
 sudo docker exec alpine-client-a ping -c 5 172.28.2.10
 ```
 
-Representative observed capture:
+The capture showed UDP packets between:
 
-``` text
-19:09:43.876652 IP 172.28.3.10.51820 > 172.28.3.2.51820: UDP, length 128
-19:09:43.877355 IP 172.28.3.2.51820 > 172.28.3.10.51820: UDP, length 128
-19:09:44.878762 IP 172.28.3.10.51820 > 172.28.3.2.51820: UDP, length 128
-19:09:44.879268 IP 172.28.3.2.51820 > 172.28.3.10.51820: UDP, length 128
-19:09:45.880236 IP 172.28.3.10.51820 > 172.28.3.2.51820: UDP, length 128
-19:09:45.884067 IP 172.28.3.2.51820 > 172.28.3.10:51820: UDP, length 128
+```text
+Gateway A: 172.28.3.10:51820
+Gateway B: 172.28.3.2:51820
 ```
 
-Additional packets were captured in both directions. The observed
-endpoints were:
-
--   Gateway A transport address: `172.28.3.10:51820`
--   Gateway B transport address: `172.28.3.2:51820`
-
-This is the outer WireGuard UDP transport. The capture does not display
-the original ICMP payload as readable ICMP packets on this transport
-interface.
+This is the outer WireGuard UDP transport. The capture does not display the original ICMP payload as readable ICMP packets on this transport interface.
 
 Stop the capture with `Ctrl+C`.
 
-## 17. Capture decrypted traffic on `wg0`
+### 13. Capture decrypted traffic on wg0
 
-The LinuxServer WireGuard image did not include `tcpdump`:
+The LinuxServer WireGuard image used in the lab did not include `tcpdump`. Use a temporary diagnostic container sharing Gateway A's network namespace:
 
-``` bash
-sudo docker exec vpn-gateway-a tcpdump -ni wg0 icmp
-```
-
-Observed error:
-
-``` text
-exec: "tcpdump": executable file not found in $PATH
-```
-
-Use a temporary diagnostic container sharing Gateway A's network
-namespace instead:
-
-``` bash
+```bash
 sudo docker run --rm -it \
   --network container:vpn-gateway-a \
   --cap-add NET_RAW \
@@ -823,171 +655,114 @@ sudo docker run --rm -it \
 
 In a second terminal, generate traffic:
 
-``` bash
+```bash
 sudo docker exec alpine-client-a ping -c 5 172.28.2.10
 ```
 
-Observed decrypted tunnel capture:
+The tunnel-interface capture showed the original inner traffic:
 
-``` text
-listening on wg0, link-type RAW (Raw IP), snapshot length 262144 bytes
-13:44:27.752633 IP 172.28.1.10 > 172.28.2.10: ICMP echo request, id 46, seq 0, length 64
-13:44:27.753845 IP 172.28.2.10 > 172.28.1.10: ICMP echo reply, id 46, seq 0, length 64
-13:44:28.755838 IP 172.28.1.10 > 172.28.2.10: ICMP echo request, id 46, seq 1, length 64
-13:44:28.759808 IP 172.28.2.10 > 172.28.1.10: ICMP echo reply, id 46, seq 1, length 64
-13:44:29.756535 IP 172.28.1.10 > 172.28.2.10: ICMP echo request, id 46, seq 2, length 64
-13:44:29.758251 IP 172.28.2.10 > 172.28.1.10: ICMP echo reply, id 46, seq 2, length 64
-13:44:30.784188 IP 172.28.1.10 > 172.28.2.10: ICMP echo request, id 46, seq 3, length 64
-13:44:30.790224 IP 172.28.2.10 > 172.28.1.10: ICMP echo reply, id 46, seq 3, length 64
-13:44:31.950397 IP 172.28.1.10 > 172.28.2.10: ICMP echo request, id 46, seq 4, length 64
-13:44:31.959715 IP 172.28.2.10 > 172.28.1.10: ICMP echo reply, id 46, seq 4, length 64
+```text
+IP 172.28.1.10 > 172.28.2.10: ICMP echo request
+IP 172.28.2.10 > 172.28.1.10: ICMP echo reply
 ```
 
-This proves that the original inner IP traffic is visible on the
-WireGuard interface after decryption. The transport capture and
-tunnel-interface capture together demonstrate encapsulation and
-encryption.
+This demonstrates that the original inner IP traffic is visible on the WireGuard interface after decryption. The transport capture and tunnel-interface capture together demonstrate encapsulation and encryption.
 
-Stop the diagnostic capture with `Ctrl+C`. Because the container was
-started with `--rm`, it is removed automatically when stopped.
+Stop the diagnostic capture with `Ctrl+C`. Because the container was started with `--rm`, it is removed automatically when stopped.
 
-## 18. Final verification summary
+## Verification results
 
-  -----------------------------------------------------------------------
-  Requirement             Verification            Result
-  ----------------------- ----------------------- -----------------------
-  Docker Compose gateways Both gateway containers PASS
-                          running                 
+| Requirement | Verification | Result |
+|---|---|---|
+| Docker Compose gateways | Both gateway containers running | PASS |
+| Separate site networks | Site A and Site B bridge networks | PASS |
+| WireGuard tunnel | Peer handshake and transfer counters | PASS |
+| Tunnel reachability | Gateway tunnel IP pings | PASS |
+| Alpine clients | Client A and Client B deployed | PASS |
+| Static routing | Client routes point to local gateways | PASS |
+| Site-to-site connectivity | Bidirectional client ping | PASS |
+| Telnet policy | TCP/23 attempt dropped | PASS |
+| Stateful firewall | `ESTABLISHED,RELATED` accept rule present | PASS |
+| Least-privilege forwarding | ICMP and TCP 80/443 explicitly permitted | PASS |
+| Default-deny forwarding | `FORWARD` policy is DROP | PASS |
+| Encrypted transport inspection | UDP/51820 captured on transport bridge | PASS |
+| Decrypted tunnel inspection | ICMP captured on `wg0` | PASS |
 
-  Separate site networks  Site A and Site B       PASS
-                          bridge networks         
+## Troubleshooting commands
 
-  WireGuard tunnel        Peer handshake and      PASS
-                          transfer counters       
+**Container status**
 
-  Tunnel reachability     Gateway tunnel IP pings PASS
-
-  Alpine clients          Client A and Client B   PASS
-                          deployed                
-
-  Static routing          Client routes point to  PASS
-                          local gateways          
-
-  Site-to-site            Bidirectional client    PASS
-  connectivity            ping                    
-
-  Telnet policy           TCP/23 attempt dropped  PASS
-
-  Stateful firewall       `ESTABLISHED,RELATED`   PASS
-                          accept rule present     
-
-  Least-privilege         ICMP and TCP 80/443     PASS
-  forwarding              explicitly permitted    
-
-  Default-deny forwarding `FORWARD` policy is     PASS
-                          `DROP`                  
-
-  Encrypted transport     UDP/51820 captured on   PASS
-  inspection              transport bridge        
-
-  Decrypted tunnel        ICMP captured on `wg0`  PASS
-  inspection                                      
-  -----------------------------------------------------------------------
-
-## 19. Useful troubleshooting commands
-
-Container status:
-
-``` bash
+```bash
 sudo docker ps -a
 sudo docker-compose ps
 ```
 
-Gateway logs:
+**Gateway logs**
 
-``` bash
+```bash
 sudo docker logs --tail 100 vpn-gateway-a
 sudo docker logs --tail 100 vpn-gateway-b
 ```
 
-WireGuard status:
+**WireGuard status**
 
-``` bash
+```bash
 sudo docker exec vpn-gateway-a wg show
 sudo docker exec vpn-gateway-b wg show
 ```
 
-Routes:
+**Routes**
 
-``` bash
+```bash
 sudo docker exec vpn-gateway-a ip route
 sudo docker exec vpn-gateway-b ip route
 sudo docker exec alpine-client-a ip route
 sudo docker exec alpine-client-b ip route
 ```
 
-Firewall rules and counters:
+**Firewall rules and counters**
 
-``` bash
+```bash
 sudo docker exec vpn-gateway-a iptables -L FORWARD -n -v --line-numbers
 sudo docker exec vpn-gateway-b iptables -L FORWARD -n -v --line-numbers
 ```
 
-Transport capture:
+## Cleanup
 
-``` bash
-sudo tcpdump -ni br-ae57ae1b692c 'udp port 51820'
-```
-
-Decrypted tunnel capture:
-
-``` bash
-sudo docker run --rm -it \
-  --network container:vpn-gateway-a \
-  --cap-add NET_RAW \
-  --cap-add NET_ADMIN \
-  nicolaka/netshoot \
-  tcpdump -ni wg0 icmp
-```
-
-## 20. Cleanup
-
-> Run these commands only when you are finished with the lab. They
-> remove the lab containers and Compose-created networks.
+Run these commands only when you are finished with the lab. They remove the lab containers and Compose-created networks.
 
 Stop and remove the Compose gateways and networks:
 
-``` bash
+```bash
 sudo docker-compose down
 ```
 
 Remove the Alpine test clients:
 
-``` bash
+```bash
 sudo docker rm -f alpine-client-a alpine-client-b
 ```
 
-Optionally remove the downloaded diagnostic and Alpine images:
+Optionally remove downloaded diagnostic and Alpine images:
 
-``` bash
+```bash
 sudo docker image rm nicolaka/netshoot:latest alpine:latest
 ```
 
 Remove local key/config files only if you no longer need them:
 
-``` bash
+```bash
 rm -rf keys wg_config_a wg_config_b
 ```
 
-Do not remove unrelated Docker networks or containers from other
-projects.
+Do not remove unrelated Docker networks or containers from other projects.
 
-## 21. GitHub repository checklist
+## GitHub repository structure
 
 Suggested repository layout:
 
-``` text
-zero-trust-vpn-lab/
+```text
+containerized-zero-trust-vpn-lab/
 ├── README.md
 ├── docker-compose.yml
 ├── .gitignore
@@ -1000,19 +775,17 @@ zero-trust-vpn-lab/
         └── decrypted-wg0-capture.png
 ```
 
-Before pushing, make sure private keys and live WireGuard configs are
-excluded:
+Before pushing, make sure private keys and live WireGuard configurations are excluded:
 
-``` bash
+```bash
 git status --short
 git check-ignore keys/gateway_a_private.key
 git check-ignore wg_config_a/wg_confs/wg0.conf
 ```
 
-Initialize and push (replace the remote URL with your own GitHub
-repository URL):
+Initialize and push (replace the remote URL with your own GitHub repository URL):
 
-``` bash
+```bash
 git init
 git add README.md docker-compose.yml .gitignore docs/
 git commit -m "Add containerized WireGuard zero-trust VPN lab"
@@ -1021,20 +794,44 @@ git remote add origin <YOUR_GITHUB_REPOSITORY_URL>
 git push -u origin main
 ```
 
-Never commit private keys, passwords, or unredacted secret configuration
-files.
+Never commit private keys, passwords, or unredacted secret configuration files.
 
-------------------------------------------------------------------------
+## What I learned
 
-## Conclusion
+- Building isolated Docker bridge networks for separate sites.
+- Deploying and configuring WireGuard gateways.
+- Generating and managing WireGuard public/private key pairs.
+- Configuring site-to-site routing with `AllowedIPs`.
+- Enabling IPv4 forwarding in Linux gateway containers.
+- Applying stateful firewall policies with `iptables`.
+- Implementing explicit allow rules and default-deny forwarding.
+- Verifying VPN handshakes and tunnel connectivity.
+- Testing inter-site connectivity and Telnet blocking.
+- Inspecting encrypted UDP transport traffic with `tcpdump`.
+- Inspecting decrypted packets on the WireGuard `wg0` interface.
+- Managing containerized networking labs and troubleshooting routes and firewall counters.
 
-The lab successfully connected two isolated Docker site networks through
-a WireGuard site-to-site VPN. Both Alpine clients communicated in both
-directions with zero packet loss. The gateway firewalls blocked Telnet,
-allowed the explicitly permitted traffic, and used a default-deny
-forwarding policy. Packet captures showed encrypted WireGuard UDP
-traffic on the transport bridge and the original ICMP packets on the
-decrypted `wg0` interface.
+## Future improvements
 
-**Final result: all stated practical verification tests completed
-successfully.**
+- Persist firewall rules across gateway container restarts.
+- Automate client route configuration using startup scripts or entrypoints.
+- Add centralized logging and monitoring for gateway and firewall events.
+- Add identity-aware authorization and device posture checks to move closer to a complete Zero Trust architecture.
+- Add key rotation and lifecycle management.
+- Add automated lab deployment and verification scripts.
+- Add additional sites and test more granular network policies.
+
+## Author
+
+**Jigar Kalariya**
+
+- GitHub: [@Jigar13Launch](https://github.com/Jigar13Launch)
+- LinkedIn: [Jigar Kalariya](https://www.linkedin.com/in/jigar-kalaria-b364ab76/)
+
+---
+
+<div align="center">
+
+**If you found this project useful, consider giving it a ⭐ on GitHub.**
+
+</div>
